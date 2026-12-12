@@ -305,6 +305,7 @@ private val settingScreens = listOf(
     SettingsBrowseScreen,
     SettingsDataScreen,
     SettingsSecurityScreen,
+    SettingsLocalApiScreen,
     SettingsAdvancedScreen,
 )
 

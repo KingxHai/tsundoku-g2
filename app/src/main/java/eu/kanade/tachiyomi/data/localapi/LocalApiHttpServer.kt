@@ -10,8 +10,8 @@ import java.io.ByteArrayInputStream
  * API call runs blocking on it, on the IO dispatcher.
  */
 class LocalApiHttpServer(
-    host: String,
-    port: Int,
+    val host: String,
+    val port: Int,
     private val api: LocalApi,
 ) : NanoHTTPD(host, port) {
 

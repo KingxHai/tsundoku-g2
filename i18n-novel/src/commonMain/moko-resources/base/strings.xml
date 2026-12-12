@@ -1114,4 +1114,28 @@
     <string name="stepper_decrease">Decrease</string>
     <string name="stepper_enter_value">Enter value (%1$s to %2$s)</string>
     <string name="stepper_increase">Increase</string>
+
+    <!-- Local API -->
+    <string name="local_api_title">Local API</string>
+    <string name="local_api_summary">Let companion apps on this device read your novels and sync progress</string>
+    <string name="local_api_enabled">Enable local API</string>
+    <string name="local_api_enabled_summary">Runs a small HTTP server that companion apps use to read the novels in your library and sync reading progress</string>
+    <string name="local_api_port">Port</string>
+    <string name="local_api_port_invalid">Enter a port between 1024 and 65535</string>
+    <string name="local_api_allow_lan">Allow connections from the network</string>
+    <string name="local_api_allow_lan_summary">Off: only apps on this device can connect. On: devices on your network that have the token can connect too</string>
+    <string name="local_api_token">Access token</string>
+    <string name="local_api_token_copy">Tap to copy: %1$s</string>
+    <string name="local_api_token_regenerate">Regenerate token</string>
+    <string name="local_api_token_regenerate_summary">Companion apps using the old token stop working until you give them the new one</string>
+    <string name="local_api_token_regenerated">New token created</string>
+    <string name="local_api_status">Status</string>
+    <string name="local_api_status_stopped">Stopped</string>
+    <string name="local_api_status_running">Running on %1$s</string>
+    <string name="local_api_status_port_in_use">Port %1$d is in use</string>
+    <string name="local_api_status_failed">Not running: %1$s</string>
+    <string name="local_api_info">Base URL: %1$s. Every request needs the header \"Authorization: Bearer\" followed by the token.</string>
+    <string name="local_api_notification_channel">Local API</string>
+    <string name="local_api_notification_starting">Starting…</string>
+    <string name="local_api_notification_running">Listening on %1$s</string>
 </resources>
