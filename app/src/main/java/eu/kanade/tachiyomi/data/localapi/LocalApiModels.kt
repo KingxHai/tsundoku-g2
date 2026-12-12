@@ -12,6 +12,8 @@ data class LocalApiPing(
 @Serializable
 data class LocalApiLibrary(
     val novels: List<LocalApiNovel>,
+    /** User categories that contain at least one novel, in the library's order. */
+    val categories: List<String> = emptyList(),
 )
 
 @Serializable
@@ -23,6 +25,8 @@ data class LocalApiNovel(
     val totalChapters: Long,
     val unreadChapters: Long,
     val lastReadAt: Long,
+    /** Names of the user categories this novel is in; empty when uncategorized. */
+    val categories: List<String> = emptyList(),
 )
 
 @Serializable

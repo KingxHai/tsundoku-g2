@@ -135,6 +135,13 @@ class LocalApiTest {
     }
 
     @Test
+    fun `library lists categories per novel and overall`() = runTest {
+        val body = call("GET", "/api/v1/library").json()
+        body["categories"].toString() shouldBe "[\"Reading\"]"
+        body["novels"].toString() shouldContain "\"categories\":[\"Reading\"]"
+    }
+
+    @Test
     fun `progress fraction is encoded as a number`() = runTest {
         call("GET", "/api/v1/novels/12/chapters").json()["chapters"].toString() shouldContain "\"progress\":0.5"
         call("GET", "/api/v1/chapters/9002/text").json()["progress"]!!.jsonPrimitive.double shouldBe 0.37
@@ -144,7 +151,8 @@ class LocalApiTest {
         var lastProgress: Pair<Long, LocalApiProgressUpdate>? = null
 
         override suspend fun library() = LocalApiLibrary(
-            listOf(LocalApiNovel(12, "Novel", "Author", "Source", 340, 12, 1765500000000)),
+            listOf(LocalApiNovel(12, "Novel", "Author", "Source", 340, 12, 1765500000000, listOf("Reading"))),
+            listOf("Reading"),
         )
 
         override suspend fun chapters(novelId: Long): LocalApiChapterList {

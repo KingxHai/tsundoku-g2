@@ -26,6 +26,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.chapter.interactor.GetChapter
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.UpdateChapter
@@ -50,6 +51,7 @@ import java.util.Date
 class LibraryLocalApiBackend(
     private val context: Context,
     private val getLibraryManga: GetLibraryManga = Injekt.get(),
+    private val getCategories: GetCategories = Injekt.get(),
     private val getManga: GetManga = Injekt.get(),
     private val getChapter: GetChapter = Injekt.get(),
     private val getChaptersByMangaId: GetChaptersByMangaId = Injekt.get(),
@@ -69,6 +71,10 @@ class LibraryLocalApiBackend(
     private val progressMutex = Mutex()
 
     override suspend fun library(): LocalApiLibrary {
+        val categories = getCategories.await()
+            .filterNot { it.isSystemCategory }
+            .sortedBy { it.order }
+        val categoryNames = categories.associate { it.id to it.name }
         val novels = getLibraryManga.await()
             .filter { it.manga.isNovel }
             .sortedByDescending { it.lastRead }
@@ -81,9 +87,11 @@ class LibraryLocalApiBackend(
                     totalChapters = it.totalChapters,
                     unreadChapters = it.unreadCount,
                     lastReadAt = it.lastRead,
+                    categories = it.categories.mapNotNull(categoryNames::get),
                 )
             }
-        return LocalApiLibrary(novels)
+        val used = novels.flatMap { it.categories }.toSet()
+        return LocalApiLibrary(novels, categories.map { it.name }.filter { it in used }.distinct())
     }
 
     override suspend fun chapters(novelId: Long): LocalApiChapterList {
