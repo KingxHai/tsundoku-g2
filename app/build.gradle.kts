@@ -40,6 +40,8 @@ android {
         buildConfigField("String", "BUILD_TIME", "\"${getBuildTime(useLatestCommitTime = false)}\"")
         buildConfigField("boolean", "TELEMETRY_INCLUDED", "${Config.includeTelemetry}")
         buildConfigField("boolean", "UPDATER_ENABLED", "${Config.enableUpdater}")
+        // App id reported by the local API's /ping
+        buildConfigField("String", "LOCAL_API_APP", "\"tsundoku\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -290,6 +292,9 @@ dependencies {
 
     // HTML parser
     implementation(libs.jsoup)
+
+    // Embedded HTTP server for the local API
+    implementation(libs.nanohttpd)
 
     // JavaScript engine (for JS plugins)
     // implementation(libs.bundles.js.engine)
