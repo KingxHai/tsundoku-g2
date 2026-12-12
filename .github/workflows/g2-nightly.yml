@@ -1,9 +1,10 @@
 name: Tsundoku G2 nightly
 
 # Builds this fork with the latest upstream changes merged in and publishes it as a release,
-# which is what the in-app updater of the "g2" build type reads.
-# The merge happens in the runner only; it is not pushed back. When it conflicts the run fails
-# and the branch has to be merged by hand.
+# which is what the in-app updater of the "g2" build type reads. After a successful release the
+# merge is pushed back to the branch, so the branch tracks upstream and the repository stays active
+# (GitHub disables scheduled workflows after 60 days without activity).
+# When the merge conflicts the run fails and the branch has to be merged by hand.
 
 on:
   schedule:
@@ -43,7 +44,15 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git remote add upstream https://github.com/tsundoku-otaku/tsundoku.git
           git fetch --no-tags upstream main
+          before=$(git rev-parse HEAD)
           git merge --no-edit upstream/main
+          # Upstream's own workflows are disabled here; keep ours as they are. The default token may
+          # not push changes under .github/workflows, so the merge must not touch them.
+          if [ "$(git rev-parse HEAD)" != "$before" ] && ! git diff --quiet "$before" HEAD -- .github/workflows; then
+            git checkout "$before" -- .github/workflows
+            git commit --amend --no-edit
+          fi
+          echo "merged=$([ "$(git rev-parse HEAD)" != "$before" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
           count=$(git rev-list --count HEAD)
           echo "count=$count" >> "$GITHUB_OUTPUT"
           echo "upstream=$(git rev-parse --short upstream/main)" >> "$GITHUB_OUTPUT"
@@ -116,3 +125,7 @@ jobs:
           # Keep the last 14 nightlies.
           gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '.[14:][].tagName' |
             xargs -r -n 1 gh release delete --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
+
+      - name: Push the merge back
+        if: steps.merge.outputs.merged == 'true'
+        run: git push origin "HEAD:${{ github.ref_name }}"
