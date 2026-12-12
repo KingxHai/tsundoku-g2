@@ -77,6 +77,24 @@ android {
         }
     }
 
+    // Tsundoku G2 signing: path to a properties file (storeFile, storePassword, keyAlias, keyPassword)
+    // from the TSUNDOKU_G2_KEYSTORE_PROPERTIES env var or the g2.keystoreProperties Gradle property.
+    val g2KeystorePropertiesFile = (
+        providers.gradleProperty("g2.keystoreProperties").orNull
+            ?: System.getenv("TSUNDOKU_G2_KEYSTORE_PROPERTIES")
+        )?.let(::File)?.takeIf { it.exists() }
+    if (g2KeystorePropertiesFile != null) {
+        val g2Properties = FileInputStream(g2KeystorePropertiesFile).use { Properties().apply { load(it) } }
+        signingConfigs {
+            create("g2") {
+                storeFile = File(g2Properties.getProperty("storeFile"))
+                storePassword = g2Properties.getProperty("storePassword")
+                keyAlias = g2Properties.getProperty("keyAlias")
+                keyPassword = g2Properties.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         val debug = getByName("debug") {
             applicationIdSuffix = ".dev"
@@ -135,6 +153,22 @@ android {
             applicationIdSuffix = ".benchmark"
 
             matchingFallbacks.addAll(commonMatchingFallbacks)
+        }
+        // Private fork build "Tsundoku G2": installs next to the official app, own name and icon
+        // (src/g2/res), no update checker or telemetry, signed with a keystore kept outside the repo.
+        create("g2") {
+            initWith(release)
+
+            applicationIdSuffix = ".g2"
+            versionNameSuffix = "-g2.1"
+            isProfileable = false
+            signingConfig = signingConfigs.findByName("g2")
+
+            matchingFallbacks.addAll(commonMatchingFallbacks)
+
+            buildConfigField("boolean", "UPDATER_ENABLED", "false")
+            buildConfigField("boolean", "TELEMETRY_INCLUDED", "false")
+            buildConfigField("String", "LOCAL_API_APP", "\"tsundoku-g2\"")
         }
     }
 
