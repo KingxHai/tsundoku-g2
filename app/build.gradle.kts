@@ -155,18 +155,19 @@ android {
             matchingFallbacks.addAll(commonMatchingFallbacks)
         }
         // Private fork build "Tsundoku G2": installs next to the official app, own name and icon
-        // (src/g2/res), no update checker or telemetry, signed with a keystore kept outside the repo.
+        // (src/g2/res), own update feed, no telemetry, signed with a keystore kept outside the repo.
         create("g2") {
             initWith(release)
 
             applicationIdSuffix = ".g2"
-            versionNameSuffix = "-g2.1"
+            versionNameSuffix = "-g2-r${getLatestCommitCount()}"
             isProfileable = false
             signingConfig = signingConfigs.findByName("g2")
 
             matchingFallbacks.addAll(commonMatchingFallbacks)
 
-            buildConfigField("boolean", "UPDATER_ENABLED", "false")
+            // Updates come from this fork's own nightly releases (see AppUpdateChecker), never from upstream.
+            buildConfigField("boolean", "UPDATER_ENABLED", "true")
             buildConfigField("boolean", "TELEMETRY_INCLUDED", "false")
             buildConfigField("String", "LOCAL_API_APP", "\"tsundoku-g2\"")
         }

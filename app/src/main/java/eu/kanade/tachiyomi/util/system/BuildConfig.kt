@@ -24,6 +24,10 @@ val isNightlyBuildType: Boolean
 val isPreviewBuildType: Boolean
     inline get() = BuildConfig.BUILD_TYPE == "preview" || BuildConfig.BUILD_TYPE == "nightly"
 
+// Fork build "Tsundoku G2": versioned by commit count like preview builds, own release repo.
+val isG2BuildType: Boolean
+    inline get() = BuildConfig.BUILD_TYPE == "g2"
+
 val isReleaseBuildType: Boolean
     inline get() = BuildConfig.BUILD_TYPE == "release"
 

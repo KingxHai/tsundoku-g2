@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.data.updater
 
 import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.util.system.isFossBuildType
+import eu.kanade.tachiyomi.util.system.isG2BuildType
 import eu.kanade.tachiyomi.util.system.isNightlyBuildType
 import eu.kanade.tachiyomi.util.system.isPreviewBuildType
 import tachiyomi.core.common.util.lang.withIOContext
@@ -22,7 +23,7 @@ class AppUpdateChecker {
             val result = getApplicationRelease.await(
                 GetApplicationRelease.Arguments(
                     isFossBuildType,
-                    isPreviewBuildType,
+                    isPreviewBuildType || isG2BuildType,
                     BuildConfig.COMMIT_COUNT.toInt(),
                     BuildConfig.VERSION_NAME,
                     GITHUB_REPO,
@@ -36,7 +37,9 @@ class AppUpdateChecker {
 }
 
 val GITHUB_REPO: String by lazy {
-    if (isNightlyBuildType) {
+    if (isG2BuildType) {
+        "KingxHai/tsundoku-g2"
+    } else if (isNightlyBuildType) {
         "tsundoku-otaku/tsundoku-nightly"
     } else if (isPreviewBuildType) {
         "tsundoku-otaku/tsundoku-preview"
@@ -46,7 +49,7 @@ val GITHUB_REPO: String by lazy {
 }
 
 val RELEASE_TAG: String by lazy {
-    if (isPreviewBuildType) {
+    if (isPreviewBuildType || isG2BuildType) {
         "r${BuildConfig.COMMIT_COUNT}"
     } else {
         "v${BuildConfig.VERSION_NAME}"

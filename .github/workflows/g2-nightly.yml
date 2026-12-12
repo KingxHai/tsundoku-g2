@@ -1,0 +1,118 @@
+name: Tsundoku G2 nightly
+
+# Builds this fork with the latest upstream changes merged in and publishes it as a release,
+# which is what the in-app updater of the "g2" build type reads.
+# The merge happens in the runner only; it is not pushed back. When it conflicts the run fails
+# and the branch has to be merged by hand.
+
+on:
+  schedule:
+    - cron: '30 3 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Build even when nothing changed since the last release
+        type: boolean
+        default: false
+
+concurrency:
+  group: g2-nightly
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  nightly:
+    if: github.repository != 'tsundoku-otaku/tsundoku'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Merge upstream
+        id: merge
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/tsundoku-otaku/tsundoku.git
+          git fetch --no-tags upstream main
+          git merge --no-edit upstream/main
+          count=$(git rev-list --count HEAD)
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          echo "upstream=$(git rev-parse --short upstream/main)" >> "$GITHUB_OUTPUT"
+          echo "fork=$(git rev-parse --short origin/${{ github.ref_name }})" >> "$GITHUB_OUTPUT"
+          latest=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName 2>/dev/null || true)
+          latest=${latest#r}
+          if [ -n "$latest" ] && [ "$count" -le "$latest" ] && [ "${{ inputs.force }}" != "true" ]; then
+            echo "Nothing new since r$latest."
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up JDK
+        if: steps.merge.outputs.build == 'true'
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          java-version-file: .github/.java-version
+          distribution: temurin
+
+      - name: Set up Gradle
+        if: steps.merge.outputs.build == 'true'
+        uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6.3.0
+
+      - name: Run local API unit tests
+        if: steps.merge.outputs.build == 'true'
+        run: ./gradlew :app:testDebugUnitTest --tests '*localapi*'
+
+      - name: Build signed APKs
+        if: steps.merge.outputs.build == 'true'
+        env:
+          G2_KEYSTORE_BASE64: ${{ secrets.G2_KEYSTORE_BASE64 }}
+          G2_KEYSTORE_PASSWORD: ${{ secrets.G2_KEYSTORE_PASSWORD }}
+          G2_KEY_ALIAS: ${{ secrets.G2_KEY_ALIAS }}
+          G2_KEY_PASSWORD: ${{ secrets.G2_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          echo "$G2_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/g2.jks"
+          {
+            echo "storeFile=$RUNNER_TEMP/g2.jks"
+            echo "storePassword=$G2_KEYSTORE_PASSWORD"
+            echo "keyAlias=$G2_KEY_ALIAS"
+            echo "keyPassword=$G2_KEY_PASSWORD"
+          } > "$RUNNER_TEMP/g2.properties"
+          TSUNDOKU_G2_KEYSTORE_PROPERTIES="$RUNNER_TEMP/g2.properties" ./gradlew :app:assembleG2
+          rm -f "$RUNNER_TEMP/g2.jks" "$RUNNER_TEMP/g2.properties"
+
+      - name: Publish release
+        if: steps.merge.outputs.build == 'true'
+        run: |
+          set -euo pipefail
+          r=r${{ steps.merge.outputs.count }}
+          out=app/build/outputs/apk/g2
+          mkdir dist
+          cp $out/app-universal-g2.apk   dist/tsundoku-g2-$r.apk
+          cp $out/app-arm64-v8a-g2.apk   dist/tsundoku-g2-arm64-v8a-$r.apk
+          cp $out/app-armeabi-v7a-g2.apk dist/tsundoku-g2-armeabi-v7a-$r.apk
+          cp $out/app-x86_64-g2.apk      dist/tsundoku-g2-x86_64-$r.apk
+          cp $out/app-x86-g2.apk         dist/tsundoku-g2-x86-$r.apk
+          {
+            echo "Tsundoku with a local API for companion apps."
+            echo
+            echo "Built from upstream \`${{ steps.merge.outputs.upstream }}\` + fork \`${{ steps.merge.outputs.fork }}\`."
+            echo
+            echo "<!-->"
+          } > notes.md
+          gh release create "$r" dist/*.apk --repo "$GITHUB_REPOSITORY" --target "${{ github.sha }}" \
+            --title "Tsundoku G2 $r" --notes-file notes.md --latest
+          # Keep the last 14 nightlies.
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '.[14:][].tagName' |
+            xargs -r -n 1 gh release delete --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
