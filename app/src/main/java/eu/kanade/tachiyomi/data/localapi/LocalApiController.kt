@@ -40,6 +40,15 @@ object LocalApiController {
         mutableStatus.value = status
     }
 
+    private val mutableLastRequest = MutableStateFlow<LocalApiRequestInfo?>(null)
+
+    /** The last request the server answered since the app process started; kept in memory only. */
+    val lastRequest: StateFlow<LocalApiRequestInfo?> = mutableLastRequest.asStateFlow()
+
+    internal fun recordRequest(request: LocalApiRequestInfo) {
+        mutableLastRequest.value = request
+    }
+
     /** Called once from the application: (re)starts the service whenever the settings change. */
     fun init(context: Context, scope: CoroutineScope) {
         val appContext = context.applicationContext

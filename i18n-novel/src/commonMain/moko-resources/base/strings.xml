@@ -1134,6 +1134,10 @@
     <string name="local_api_status_running">Running on %1$s</string>
     <string name="local_api_status_port_in_use">Port %1$d is in use</string>
     <string name="local_api_status_failed">Not running: %1$s</string>
+    <string name="local_api_last_request">Last request</string>
+    <string name="local_api_last_request_none">No requests since the app started</string>
+    <string name="local_api_last_request_just_now">Just now</string>
+    <string name="local_api_last_request_value">%1$s (%2$s)</string>
     <string name="local_api_info">Base URL: %1$s. Every request needs the header \"Authorization: Bearer\" followed by the token.</string>
     <string name="local_api_notification_channel">Local API</string>
     <string name="local_api_notification_starting">Starting…</string>

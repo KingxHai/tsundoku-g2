@@ -88,3 +88,50 @@ class LocalApiException(
     message: String,
     cause: Throwable? = null,
 ) : Exception(message, cause)
+
+/**
+ * What the settings screen shows about the last request: when, which endpoint and how it ended. Never
+ * the token, the query string or a body.
+ */
+data class LocalApiRequestInfo(
+    val atMillis: Long,
+    val method: String,
+    /** Path below [LocalApi.BASE_PATH], without the query string, e.g. `/library`. */
+    val path: String,
+    val status: Int,
+    /** The client's address when it is not this device, otherwise null. */
+    val remoteAddress: String?,
+) {
+    /** E.g. `GET /library`, `PUT /chapters/12/progress · 401`, `GET /library · 192.168.1.20`. */
+    fun describe(): String = buildString {
+        append(method).append(' ').append(path)
+        if (status >= 400) append(" · ").append(status)
+        remoteAddress?.let { append(" · ").append(it) }
+    }
+
+    companion object {
+        private val LOOPBACK = setOf("127.0.0.1", "::1", "0:0:0:0:0:0:0:1", "localhost")
+
+        fun of(
+            method: String,
+            uri: String,
+            status: Int,
+            remoteAddress: String?,
+            atMillis: Long = System.currentTimeMillis(),
+        ): LocalApiRequestInfo {
+            val path = uri.substringBefore('?').let {
+                if (it.startsWith(LocalApi.BASE_PATH)) it.removePrefix(LocalApi.BASE_PATH) else it
+            }.ifEmpty { "/" }.take(MAX_PATH_LENGTH)
+            return LocalApiRequestInfo(
+                atMillis = atMillis,
+                method = method.uppercase().take(MAX_METHOD_LENGTH),
+                path = path,
+                status = status,
+                remoteAddress = remoteAddress?.takeUnless { it.isBlank() || it in LOOPBACK },
+            )
+        }
+
+        private const val MAX_PATH_LENGTH = 80
+        private const val MAX_METHOD_LENGTH = 10
+    }
+}

@@ -54,7 +54,7 @@ class LocalApiService : Service() {
             appVersion = BuildConfig.VERSION_NAME,
         )
         try {
-            server = LocalApiHttpServer(host, port, api).also { it.startServer() }
+            server = LocalApiHttpServer(host, port, api, LocalApiController::recordRequest).also { it.startServer() }
             LocalApiController.setStatus(LocalApiController.Status.Running(host, port))
             startInForeground(stringResource(TDMR.strings.local_api_notification_running, "$host:$port"))
         } catch (e: Exception) {

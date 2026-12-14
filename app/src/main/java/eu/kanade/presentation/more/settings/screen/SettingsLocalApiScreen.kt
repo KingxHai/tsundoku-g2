@@ -1,9 +1,14 @@
 package eu.kanade.presentation.more.settings.screen
 
+import android.text.format.DateUtils
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.tachiyomi.data.localapi.LocalApi
@@ -11,6 +16,7 @@ import eu.kanade.tachiyomi.data.localapi.LocalApiController
 import eu.kanade.tachiyomi.data.localapi.LocalApiPreferences
 import eu.kanade.tachiyomi.util.system.copyToClipboard
 import eu.kanade.tachiyomi.util.system.toast
+import kotlinx.coroutines.delay
 import tachiyomi.i18n.novel.TDMR
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState as collectPreferenceAsState
@@ -28,6 +34,16 @@ object SettingsLocalApiScreen : SearchableSettings {
         val port by preferences.port.collectPreferenceAsState()
         val token by preferences.token.collectPreferenceAsState()
         val status by LocalApiController.status.collectAsState()
+        val lastRequest by LocalApiController.lastRequest.collectAsState()
+
+        // Ticks so "2 minutes ago" keeps up while the screen is open.
+        var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+        LaunchedEffect(Unit) {
+            while (true) {
+                now = System.currentTimeMillis()
+                delay(15_000)
+            }
+        }
 
         val portNumber = LocalApiPreferences.parsePort(port) ?: LocalApiPreferences.DEFAULT_PORT
         val statusText = when (val s = status) {
@@ -35,6 +51,17 @@ object SettingsLocalApiScreen : SearchableSettings {
             is LocalApiController.Status.Running ->
                 stringResource(TDMR.strings.local_api_status_running, "${s.host}:${s.port}")
             is LocalApiController.Status.Failed -> stringResource(TDMR.strings.local_api_status_failed, s.message)
+        }
+        val lastRequestText = when (val r = lastRequest) {
+            null -> stringResource(TDMR.strings.local_api_last_request_none)
+            else -> {
+                val ago = if (now - r.atMillis < DateUtils.MINUTE_IN_MILLIS) {
+                    stringResource(TDMR.strings.local_api_last_request_just_now)
+                } else {
+                    DateUtils.getRelativeTimeSpanString(r.atMillis, now, DateUtils.MINUTE_IN_MILLIS).toString()
+                }
+                stringResource(TDMR.strings.local_api_last_request_value, ago, r.describe())
+            }
         }
 
         return listOf(
@@ -53,6 +80,10 @@ object SettingsLocalApiScreen : SearchableSettings {
                     Preference.PreferenceItem.TextPreference(
                         title = stringResource(TDMR.strings.local_api_status),
                         subtitle = statusText,
+                    ),
+                    Preference.PreferenceItem.TextPreference(
+                        title = stringResource(TDMR.strings.local_api_last_request),
+                        subtitle = lastRequestText,
                     ),
                     Preference.PreferenceItem.EditTextPreference(
                         preference = preferences.port,

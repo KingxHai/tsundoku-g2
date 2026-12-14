@@ -13,6 +13,7 @@ class LocalApiHttpServer(
     val host: String,
     val port: Int,
     private val api: LocalApi,
+    private val onRequest: (LocalApiRequestInfo) -> Unit = {},
 ) : NanoHTTPD(host, port) {
 
     /** Starts listening; throws (e.g. [java.net.BindException]) when the port cannot be bound. */
@@ -29,6 +30,16 @@ class LocalApiHttpServer(
             runBlocking(Dispatchers.IO) {
                 api.handle(method, session.uri.orEmpty(), session.headers["authorization"], body)
             }
+        }
+        if (session.method != Method.OPTIONS) {
+            onRequest(
+                LocalApiRequestInfo.of(
+                    method = method,
+                    uri = session.uri.orEmpty(),
+                    status = result.status,
+                    remoteAddress = session.remoteIpAddress,
+                ),
+            )
         }
         val bytes = result.body.toByteArray(Charsets.UTF_8)
         val response = newFixedLengthResponse(

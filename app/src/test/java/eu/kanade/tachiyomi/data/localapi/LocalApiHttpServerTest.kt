@@ -13,6 +13,7 @@ import java.net.URI
 class LocalApiHttpServerTest {
 
     private var received: LocalApiProgressUpdate? = null
+    private val requests = java.util.concurrent.CopyOnWriteArrayList<LocalApiRequestInfo>()
 
     private val backend = object : LocalApiBackend {
         override suspend fun library() = LocalApiLibrary(
@@ -31,7 +32,7 @@ class LocalApiHttpServerTest {
 
     @BeforeEach
     fun start() {
-        server = LocalApiHttpServer("127.0.0.1", 0, LocalApi(backend, { TOKEN }, "tsundoku", "9.9"))
+        server = LocalApiHttpServer("127.0.0.1", 0, LocalApi(backend, { TOKEN }, "tsundoku", "9.9"), requests::add)
         server.startServer()
     }
 
@@ -103,6 +104,24 @@ class LocalApiHttpServerTest {
         val (status, body) = request("GET", "/chapters/1/text")
         status shouldBe 502
         body shouldBe """{"error":"source_error","message":"down"}"""
+    }
+
+    @Test
+    fun `answered requests are reported without query or preflights`() {
+        request("GET", "/library?token=secret")
+        request("OPTIONS", "/library", token = null)
+        request("PUT", "/chapters/3/progress", token = "wrong", body = "{}")
+        requests.map { it.describe() } shouldBe listOf("GET /library", "PUT /chapters/3/progress · 401")
+        requests.all { it.remoteAddress == null } shouldBe true
+    }
+
+    @Test
+    fun `request info keeps remote clients and short paths`() {
+        LocalApiRequestInfo.of("get", "/api/v1", 200, "192.168.1.20", atMillis = 5).let {
+            it.path shouldBe "/"
+            it.describe() shouldBe "GET / · 192.168.1.20"
+        }
+        LocalApiRequestInfo.of("GET", "/favicon.ico", 404, "::1").describe() shouldBe "GET /favicon.ico · 404"
     }
 
     @Test
