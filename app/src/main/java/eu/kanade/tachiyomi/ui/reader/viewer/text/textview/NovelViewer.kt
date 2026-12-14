@@ -30,6 +30,7 @@ import androidx.core.view.doOnPreDraw
 import androidx.core.view.isVisible
 import androidx.core.widget.NestedScrollView
 import eu.kanade.presentation.util.chapterTitleOrNumber
+import eu.kanade.tachiyomi.data.localapi.LocalApiProgress
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
@@ -2603,7 +2604,9 @@ class NovelViewer(val activity: ReaderActivity) : NovelReaderViewer {
             libraryPreferences.novelReadProgress100.get() && savedProgress in 1..100
         }
         if (shouldRestore) {
-            val progress = (savedProgress / 100f).coerceIn(0f, 1f)
+            // An exact position saved through the local API wins while the stored percent still matches it.
+            val exact = if (jumpProgress == null) LocalApiProgress.exactRatio(page.chapter.chapter) else null
+            val progress = (exact ?: (savedProgress / 100f)).coerceIn(0f, 1f)
             lastSavedProgress = progress
             // Chapter content renders async (displayChapter -> setChapterContent -> onChapterTextSet).
             // Defer the scroll to onChapterTextSet so it runs against the rendered height instead of

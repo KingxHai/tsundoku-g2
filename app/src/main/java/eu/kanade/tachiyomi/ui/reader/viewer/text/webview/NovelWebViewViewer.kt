@@ -31,6 +31,7 @@ import android.widget.FrameLayout
 import androidx.annotation.Keep
 import androidx.lifecycle.Lifecycle
 import eu.kanade.presentation.util.chapterTitleOrNumber
+import eu.kanade.tachiyomi.data.localapi.LocalApiProgress
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.interceptor.CloudflareInterceptor
 import eu.kanade.tachiyomi.network.interceptor.rateLimitExempt
@@ -1673,7 +1674,9 @@ class NovelWebViewViewer(val activity: ReaderActivity) : NovelReaderViewer {
             libraryPreferences.novelReadProgress100.get() && savedProgress > 0 && savedProgress <= 100
         }
         if (shouldRestore) {
-            val progress = savedProgress / 100f
+            // An exact position saved through the local API wins while the stored percent still matches it.
+            val exact = if (jumpProgress == null) LocalApiProgress.exactRatio(page.chapter.chapter) else null
+            val progress = exact ?: (savedProgress / 100f)
             lastSavedProgress = progress
             activity.onNovelProgressChanged(progress)
             isRestoringScroll = true

@@ -7,6 +7,7 @@ import eu.kanade.domain.manga.interactor.UpdateManga
 import eu.kanade.domain.manga.model.toSManga
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.DownloadProvider
+import eu.kanade.tachiyomi.data.localapi.LocalApiProgress
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.online.HttpSource
@@ -112,6 +113,8 @@ class SyncChaptersWithSource(
             chapter = chapter.copy(chapterNumber = chapterNumber)
 
             val dbChapter = dbChapters.find { it.url == chapter.url }
+            // The local API's exact reading position lives in the memo too; sources don't send it.
+            dbChapter?.let { chapter = chapter.copy(memo = LocalApiProgress.keepExact(it.memo, chapter.memo)) }
 
             if (dbChapter == null) {
                 val toAddChapter = if (chapter.dateUpload == 0L) {

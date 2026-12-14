@@ -102,7 +102,7 @@ class LibraryLocalApiBackend(
                 name = chapter.name,
                 number = chapter.chapterNumber,
                 read = chapter.read,
-                progress = LocalApiProgress.toFraction(chapter.lastPageRead, chapter.read),
+                progress = LocalApiProgress.fraction(chapter.lastPageRead, chapter.read, chapter.memo),
                 downloaded = isDownloaded(manga, chapter),
             )
         }
@@ -131,7 +131,7 @@ class LibraryLocalApiBackend(
             novelTitle = manga.title,
             name = chapter.name,
             text = text,
-            progress = LocalApiProgress.toFraction(chapter.lastPageRead, chapter.read),
+            progress = LocalApiProgress.fraction(chapter.lastPageRead, chapter.read, chapter.memo),
             read = chapter.read,
             prevId = order.getOrNull(index - 1)?.takeIf { index > 0 }?.id,
             nextId = order.getOrNull(index + 1)?.takeIf { index >= 0 }?.id,
@@ -142,7 +142,8 @@ class LibraryLocalApiBackend(
      * Mirrors `ReaderViewModel.saveNovelProgress` plus the history stamp of `setNovelVisibleChapter`,
      * except for the reader's backward-jump guard: a position sent here is always taken. The read flag
      * is only ever set, never cleared, as in the reader: it becomes true when [LocalApiProgressUpdate.read]
-     * is true or the percent reaches the reader's "mark as read" threshold.
+     * is true or the percent reaches the reader's "mark as read" threshold. Besides the percent, the exact
+     * fraction goes into the chapter's memo (see [LocalApiProgress]).
      */
     override suspend fun setProgress(chapterId: Long, update: LocalApiProgressUpdate) {
         progressMutex.withLock {
@@ -155,7 +156,14 @@ class LibraryLocalApiBackend(
             val wasRead = chapter.read
             val nowRead = wasRead || update.read || percent >= readerPreferences.novelMarkAsReadThreshold.get()
 
-            updateChapter.await(ChapterUpdate(id = chapter.id, read = nowRead, lastPageRead = percent.toLong()))
+            updateChapter.await(
+                ChapterUpdate(
+                    id = chapter.id,
+                    read = nowRead,
+                    lastPageRead = percent.toLong(),
+                    memo = LocalApiProgress.withExact(chapter.memo, update.progress),
+                ),
+            )
 
             val now = Date()
             upsertHistory.await(HistoryUpdate(chapter.id, now, 0))
