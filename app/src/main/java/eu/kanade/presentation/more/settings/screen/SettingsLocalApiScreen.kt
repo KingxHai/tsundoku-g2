@@ -103,9 +103,9 @@ object SettingsLocalApiScreen : SearchableSettings {
                         title = stringResource(TDMR.strings.local_api_token),
                         subtitle = token.takeIf { it.isNotEmpty() }
                             ?.let { stringResource(TDMR.strings.local_api_token_copy, it) },
-                        enabled = token.isNotEmpty(),
-                        onClick = {
-                            context.copyToClipboard(context.getString(android.R.string.copy), preferences.token.get())
+                        // upstream dropped `enabled` from TextPreference: no click handler while there is no token
+                        onClick = if (token.isEmpty()) null else {
+                            { context.copyToClipboard(context.getString(android.R.string.copy), preferences.token.get()) }
                         },
                     ),
                     Preference.PreferenceItem.TextPreference(

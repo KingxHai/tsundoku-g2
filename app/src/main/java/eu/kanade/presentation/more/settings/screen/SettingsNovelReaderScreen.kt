@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.Navigator
 import cafe.adriel.voyager.navigator.currentOrThrow
@@ -13,13 +14,13 @@ import eu.kanade.presentation.reader.settings.applyScrollbarMode
 import eu.kanade.tachiyomi.ui.reader.setting.NovelReaderLimits
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.setting.VOLUME_KEYS_SCROLL_AMOUNT_RANGE
-import tachiyomi.core.common.preference.Preference as PreferenceData
+import eu.kanade.tachiyomi.ui.reader.viewer.text.shared.TtsImageAnnouncement
+import mihon.app.di.appGraph
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.novel.TDMR
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
+import tachiyomi.core.common.preference.Preference as PreferenceData
 
 object SettingsNovelReaderScreen : SearchableSettings {
 
@@ -27,7 +28,8 @@ object SettingsNovelReaderScreen : SearchableSettings {
 
     @Composable
     override fun getAdditionalResetPreferences(): List<PreferenceData<*>> {
-        val readerPref = remember { Injekt.get<ReaderPreferences>() }
+        val context = LocalContext.current
+        val readerPref = remember { context.appGraph.readerPreferences }
         return listOf(
             readerPref.novelFontSize,
             readerPref.novelLineHeight,
@@ -58,7 +60,8 @@ object SettingsNovelReaderScreen : SearchableSettings {
 
     @Composable
     override fun getPreferences(): List<Preference> {
-        val readerPref = remember { Injekt.get<ReaderPreferences>() }
+        val context = LocalContext.current
+        val readerPref = remember { context.appGraph.readerPreferences }
         val navigator = LocalNavigator.currentOrThrow
         LaunchedEffect(Unit) {
             // Older installs may have saved 0, which the readers treat as the 95% default.
@@ -335,7 +338,6 @@ object SettingsNovelReaderScreen : SearchableSettings {
     @Composable
     private fun getNavigationGroup(readerPreferences: ReaderPreferences): Preference.PreferenceGroup {
         val volumeKeys = readerPreferences.novelVolumeKeysScroll.collectAsState().value
-        val volumeKeysAmount = readerPreferences.novelVolumeKeysScrollAmount.collectAsState().value
 
         return Preference.PreferenceGroup(
             title = stringResource(MR.strings.pref_reader_navigation),
@@ -350,16 +352,15 @@ object SettingsNovelReaderScreen : SearchableSettings {
                 ),
                 if (volumeKeys) {
                     Preference.PreferenceItem.SliderPreference(
-                        value = volumeKeysAmount,
+                        preference = readerPreferences.novelVolumeKeysScrollAmount,
                         valueRange = VOLUME_KEYS_SCROLL_AMOUNT_RANGE,
                         title = stringResource(TDMR.strings.pref_novel_volume_keys_scroll_amount),
-                        valueString = if (volumeKeysAmount <= 0) {
-                            stringResource(MR.strings.label_default)
-                        } else {
-                            "${volumeKeysAmount * 10}%"
-                        },
-                        onValueChanged = {
-                            readerPreferences.novelVolumeKeysScrollAmount.set(it)
+                        valueText = {
+                            if (it <= 0) {
+                                stringResource(MR.strings.label_default)
+                            } else {
+                                "${it * 10}%"
+                            }
                         },
                     )
                 } else {
@@ -470,14 +471,15 @@ object SettingsNovelReaderScreen : SearchableSettings {
                         preference = readerPreferences.novelHideChapterSeparator,
                         title = stringResource(TDMR.strings.pref_novel_hide_chapter_separator),
                         subtitle = stringResource(TDMR.strings.pref_novel_hide_chapter_separator_summary),
-                        enabled = infiniteScrollEnabled,
+                        visible = infiniteScrollEnabled,
                     ),
                 )
                 add(
                     Preference.PreferenceItem.SwitchPreference(
                         preference = readerPreferences.novelPagedMode,
                         title = "Paged mode (WebView only, experimental)",
-                        subtitle = "Swipe/tap turns a page instead of scrolling; chapter changes only past the first/last page",
+                        subtitle = "Swipe/tap turns a page instead of scrolling; " +
+                            "chapter changes only past the first/last page",
                     ),
                 )
                 if (pagedModeEnabled) {
@@ -595,6 +597,16 @@ object SettingsNovelReaderScreen : SearchableSettings {
                     preference = readerPreferences.novelTtsAutoNextChapter,
                     title = "TTS auto-next chapter",
                     subtitle = "Automatically continue to next chapter when TTS finishes",
+                ),
+                Preference.PreferenceItem.ListPreference(
+                    preference = readerPreferences.novelTtsReadImages,
+                    entries = mapOf(
+                        TtsImageAnnouncement.MODE_OFF to "Off",
+                        TtsImageAnnouncement.MODE_IMAGE to "\"Image\"",
+                        TtsImageAnnouncement.MODE_ALT to "Image + alt text",
+                    ).toMap(),
+                    title = "Read images",
+                    subtitle = "What TTS speaks when a chapter contains an image",
                 ),
             ),
         )

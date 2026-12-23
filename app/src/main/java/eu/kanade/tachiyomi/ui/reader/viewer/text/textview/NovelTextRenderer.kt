@@ -13,11 +13,13 @@ import androidx.core.widget.TextViewCompat
 import eu.kanade.tachiyomi.data.translation.TranslationHtmlUtils
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
+import eu.kanade.tachiyomi.ui.reader.viewer.text.shared.HtmlUtils
 import eu.kanade.tachiyomi.ui.reader.viewer.text.shared.ProcessedContent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import mihon.core.archive.srcsetCandidates
 
 internal class NovelTextRenderer(
     private val activity: ReaderActivity,
@@ -54,13 +56,21 @@ internal class NovelTextRenderer(
 
         val token = ++block.renderToken
 
+        // Kept local until the final renderToken check so text and alt text are always committed
+        // from the same render - a superseded render must not leave its alt list behind.
+        var imageAlts: List<String> = emptyList()
+
         scope.launch {
             val imageGetter = if (!blockMedia && !plainTextMode) {
                 val widthPx = block.chunkViews.firstOrNull()
                     ?.let { it.width - it.paddingLeft - it.paddingRight }
                     ?.takeIf { it > 0 }
-                    ?: activity.resources.displayMetrics.widthPixels
-                CoilImageGetter(activity, scope, widthPx, block::chunkViewFor)
+                    // Not laid out yet: the screen minus the side margins, or images are cut at the sides.
+                    ?: activity.resources.displayMetrics.widthPixels -
+                    ((preferences.novelMarginLeft.get() + preferences.novelMarginRight.get()) * density).toInt()
+                val baseUrl = withContext(Dispatchers.IO) { imageBaseUrl(processed.chapterUrl) }
+                val originals = withContext(Dispatchers.Default) { HtmlUtils.savedImageOriginals(processedContent) }
+                CoilImageGetter(activity, scope, widthPx, block::chunkViewFor, baseUrl, originals)
             } else {
                 null
             }
@@ -70,9 +80,15 @@ internal class NovelTextRenderer(
                     SpannableStringBuilder(processedContent)
                 } else {
                     val cleanHtmlContent = normalizeHtmlForRendering(processedContent)
+                    imageAlts = imageAltTexts(cleanHtmlContent)
                     Html.fromHtml(cleanHtmlContent, Html.FROM_HTML_MODE_LEGACY, imageGetter, null)
                 }
-                SpannableStringBuilder(spanned).also { if (!plainTextMode) replaceLinkSpans(it) }
+                SpannableStringBuilder(spanned).also {
+                    if (!plainTextMode) {
+                        replaceLinkSpans(it)
+                        replaceImageSpans(it)
+                    }
+                }
             }
 
             val spacingPx = (paragraphSpacing * fontSize * density).toInt()
@@ -94,6 +110,7 @@ internal class NovelTextRenderer(
             if (chunks.isEmpty()) {
                 block.chunkStarts = IntArray(0)
                 block.fullText = ""
+                block.imageAlts = emptyList()
                 onTextSet()
                 return@launch
             }
@@ -127,6 +144,7 @@ internal class NovelTextRenderer(
             }
             block.chunkStarts = starts
             block.fullText = fullText
+            block.imageAlts = imageAlts
             imageGetter?.startLoading()
             onTextSet()
         }
@@ -154,6 +172,22 @@ internal class NovelTextRenderer(
         return ranges
     }
 
+    // The page url relative image paths resolve against: the chapter's, or the novel's when it has none.
+    private fun imageBaseUrl(chapterUrl: String?): String? = runCatching {
+        val source = activity.viewModel.source
+        val sourceBase = when (source) {
+            is eu.kanade.tachiyomi.jsplugin.source.JsSource -> source.baseUrl
+            is eu.kanade.tachiyomi.source.online.HttpSource -> source.baseUrl
+            else -> null
+        }?.takeIf { it.isNotBlank() }
+        eu.kanade.tachiyomi.ui.reader.viewer.text.webview.NovelWebViewChapterMeta.resolveWebViewBaseUrl(
+            chapterUrl,
+            (activity.viewModel.getMangaUrl() ?: activity.viewModel.manga?.url)
+                .takeIf { chapterUrl.isNullOrBlank() || sourceBase == null },
+            sourceBase,
+        )
+    }.getOrNull()
+
     private fun wrapParagraphs(html: String): String {
         var content = html.replace(Regex("<p>(?: |&#160;|&nbsp;)+"), "<p>")
         if (!content.contains("<p>", ignoreCase = true)) {
@@ -180,6 +214,18 @@ internal class NovelTextRenderer(
         }
     }
 
+    /**
+     * Alt text of every `<img>` in [html], in document order - the same order in which
+     * `Html.fromHtml` places object replacement characters (one per image) in the spannable.
+     */
+    private fun imageAltTexts(html: String): List<String> {
+        return try {
+            org.jsoup.Jsoup.parse(html).select("img").map { it.attr("alt") }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
     private fun normalizeHtmlForRendering(html: String): String {
         return try {
             val doc = org.jsoup.Jsoup.parse(html)
@@ -200,13 +246,8 @@ internal class NovelTextRenderer(
 
     private fun applySrcsetCandidate(img: org.jsoup.nodes.Element, targetWidth: Int) {
         val srcset = img.attr("srcset").takeIf { it.isNotBlank() } ?: return
-        val candidates = srcset.split(',').mapNotNull { entry ->
-            val parts = entry.trim().split(Regex("\\s+"), limit = 2)
-            val url = parts.getOrNull(0)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            val width = parts.getOrNull(1)?.trim()
-                ?.let { Regex("^(\\d+)w$").find(it) }
-                ?.groupValues?.get(1)?.toIntOrNull()
-            url to width
+        val candidates = srcsetCandidates(srcset).map { (url, descriptor) ->
+            url to descriptor?.let { Regex("^(\\d+)w$").find(it) }?.groupValues?.get(1)?.toIntOrNull()
         }
         if (candidates.isEmpty()) return
         val withWidth = candidates.filter { it.second != null }
@@ -214,6 +255,17 @@ internal class NovelTextRenderer(
             ?: withWidth.maxByOrNull { it.second!! }
             ?: candidates.first()
         img.attr("src", best.first)
+    }
+
+    private fun replaceImageSpans(text: SpannableStringBuilder) {
+        for (span in text.getSpans(0, text.length, android.text.style.ImageSpan::class.java)) {
+            if (span is ImageLineSpan) continue
+            val start = text.getSpanStart(span)
+            val end = text.getSpanEnd(span)
+            val flags = text.getSpanFlags(span)
+            text.removeSpan(span)
+            text.setSpan(ImageLineSpan(span.drawable, span.source, preferences.novelLineHeight::get), start, end, flags)
+        }
     }
 
     private fun applyParagraphSpans(spannable: Spannable, spacingPx: Int, indentPx: Int) {
@@ -250,7 +302,12 @@ internal class NovelTextRenderer(
 
         // <source> is void; Html.fromHtml corrupts the rest of the document without one.
         private val DECODABLE_IMAGE_TYPES = setOf(
-            "image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif", "image/bmp",
+            "image/jpeg",
+            "image/jpg",
+            "image/png",
+            "image/webp",
+            "image/gif",
+            "image/bmp",
         )
 
         private fun org.jsoup.nodes.Element.isDecodableSource(): Boolean {

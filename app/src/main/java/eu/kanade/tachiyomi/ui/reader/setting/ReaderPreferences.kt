@@ -3,10 +3,14 @@ package eu.kanade.tachiyomi.ui.reader.setting
 import android.os.Build
 import androidx.compose.ui.graphics.BlendMode
 import dev.icerock.moko.resources.StringResource
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
 import eu.kanade.presentation.reader.DefaultStatusBarOrder
 import eu.kanade.presentation.reader.appbars.DefaultBottomBarItems
 import eu.kanade.presentation.reader.appbars.serialize
 import eu.kanade.presentation.reader.serializeStatusBarOrder
+import eu.kanade.tachiyomi.ui.reader.viewer.text.shared.TtsImageAnnouncement
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.preference.getEnum
@@ -19,6 +23,8 @@ internal val VOLUME_KEYS_SCROLL_AMOUNT_RANGE = 0..10
 internal fun volumeKeysScrollFraction(amount: Int): Float? =
     if (amount <= 0) null else amount.coerceAtMost(VOLUME_KEYS_SCROLL_AMOUNT_RANGE.last) / 10f
 
+@Inject
+@SingleIn(AppScope::class)
 class ReaderPreferences(
     preferenceStore: PreferenceStore,
 ) {
@@ -26,6 +32,11 @@ class ReaderPreferences(
     // region General
 
     val pageTransitions: Preference<Boolean> = preferenceStore.getBoolean("pref_enable_transitions_key", true)
+
+    val loadAheadOnlyOverWifi: Preference<Boolean> = preferenceStore.getBoolean(
+        "pref_reader_load_ahead_only_over_wifi",
+        true,
+    )
 
     val flashOnPageChange: Preference<Boolean> = preferenceStore.getBoolean("pref_reader_flash", false)
 
@@ -258,7 +269,10 @@ class ReaderPreferences(
     val novelTapToScroll: Preference<Boolean> = preferenceStore.getBoolean("pref_novel_tap_to_scroll", false)
     val novelTextSelectable: Preference<Boolean> = preferenceStore.getBoolean("pref_novel_text_selectable", true)
 
-    val novelForceDictionaryAction: Preference<Boolean> = preferenceStore.getBoolean("pref_novel_force_dictionary_action", false)
+    val novelForceDictionaryAction: Preference<Boolean> = preferenceStore.getBoolean(
+        "pref_novel_force_dictionary_action",
+        false,
+    )
 
     // Block media elements (images, videos) in WebView and TextView readers
     val novelBlockMedia: Preference<Boolean> = preferenceStore.getBoolean("pref_novel_block_media", false)
@@ -458,6 +472,12 @@ class ReaderPreferences(
     val novelTtsLegacyNotification: Preference<Boolean> = preferenceStore.getBoolean(
         "pref_novel_tts_legacy_notification",
         false,
+    )
+
+    // What TTS speaks when a chapter contains an image: off, "Image", or the image's alt text.
+    val novelTtsReadImages: Preference<String> = preferenceStore.getString(
+        "pref_novel_tts_read_images",
+        TtsImageAnnouncement.MODE_IMAGE,
     )
 
     val novelBottomBarItems: Preference<String> = preferenceStore.getString(

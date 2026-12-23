@@ -176,7 +176,7 @@ class TtsController(
         ttsPlaybackChapterIndex = (ttsPlaybackChapterIndex - removedFromFront).coerceAtLeast(0)
     }
 
-    fun speak(text: String, chapterIndex: Int = 0, chapterId: Long? = null) {
+    fun speak(text: String, chapterIndex: Int = 0, chapterId: Long? = null, stayPaused: Boolean = false) {
         if (!ttsInitialized || tts == null) {
             logcat(LogPriority.WARN) { "TTS not initialized, cannot speak" }
             return
@@ -232,8 +232,9 @@ class TtsController(
             val index = offsets.indexOfLast { it <= charOffset }.coerceAtLeast(0)
             offsets.getOrNull(index)?.let { chunkStart ->
                 val local = (charOffset - chunkStart).coerceIn(0, ttsChunks[index].length)
-                firstChunkCut = (if (alignStartToSentence) TtsTextUtils.sentenceStart(ttsChunks[index], local) else local)
-                    .takeIf { it < ttsChunks[index].length } ?: 0
+                firstChunkCut =
+                    (if (alignStartToSentence) TtsTextUtils.sentenceStart(ttsChunks[index], local) else local)
+                        .takeIf { it < ttsChunks[index].length } ?: 0
             }
             index
         } else if (hasViewportStartOverride) {
@@ -250,6 +251,14 @@ class TtsController(
         cutChunkIndex = if (firstChunkCut > 0) clampedStart else -1
         cutChunkOffset = firstChunkCut
         ttsCurrentChunkIndex = clampedStart
+        if (stayPaused) {
+            // Chunks are prepared but nothing is queued; resume() picks up from clampedStart.
+            ttsPaused = true
+            ttsResumeChunkIndex = clampedStart
+            spokenRangeChunk = -1
+            pausedSpokenChunk = -1
+            return
+        }
         speakChunksFrom(clampedStart, firstChunkCut)
     }
 

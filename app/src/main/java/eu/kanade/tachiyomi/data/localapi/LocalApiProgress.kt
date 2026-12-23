@@ -1,12 +1,15 @@
 package eu.kanade.tachiyomi.data.localapi
 
-import eu.kanade.tachiyomi.data.database.models.Chapter
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
+import tachiyomi.domain.chapter.model.Chapter
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import kotlin.math.roundToInt
 
 /**
@@ -28,10 +31,10 @@ import kotlin.math.roundToInt
  * whose stored percent is 0 (for example marked read from the chapter list) reports 1.0.
  *
  * Exact position: the percent alone loses up to half a percent per sync, which on a long chapter is a
- * good part of a screen. So a position written through the API is also kept as the exact fraction in
- * the chapter's `memo` JSON, under [MEMO_KEY], together with the percent it was saved as:
- * `{"localapi":{"progress":0.4273,"pct":43}}`. Other memo keys are left alone, and the memo travels
- * with backups. The exact value only counts while `last_page_read` still equals that percent; once the
+ * good part of a screen. So a position written through the API is also kept as the exact fraction, in
+ * the API's own preferences per chapter ([LocalApiPreferences.exactPosition]), under [MEMO_KEY] together
+ * with the percent it was saved as: `{"localapi":{"progress":0.4273,"pct":43}}`. (It used to live in the
+ * chapter's `memo`; upstream made that source-owned in r8351.) The exact value only counts while `last_page_read` still equals that percent; once the
  * in-app reader saves a different percent, the stored percent is used again ([fraction]). The novel
  * readers restore from the exact value under the same rule ([exactRatio]).
  */
@@ -83,9 +86,16 @@ object LocalApiProgress {
         return JsonObject(sourceMemo + (MEMO_KEY to entry))
     }
 
+    /** The stored exact position of a chapter as a JSON object (empty when none or unreadable). */
+    fun stored(preferences: LocalApiPreferences, chapterId: Long): JsonObject = parse(preferences.exactPosition(chapterId).get())
+
+    fun parse(text: String): JsonObject =
+        if (text.isBlank()) JsonObject(emptyMap()) else runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: JsonObject(emptyMap())
+
     /** For the novel readers: the scroll ratio to restore [chapter] to, when an exact one is valid. */
-    fun exactRatio(chapter: Chapter): Float? =
-        exactFraction(chapter.memo, chapter.last_page_read.toLong())?.toFloat()
+    fun exactRatio(chapter: Chapter): Float? = runCatching {
+        exactFraction(stored(LocalApiPreferences(Injekt.get()), chapter.id), chapter.lastPageRead.toLong())?.toFloat()
+    }.getOrNull()
 
     /** The stored percent ([lastPageRead]) as the API's fraction. */
     fun toFraction(lastPageRead: Long, read: Boolean): Double {

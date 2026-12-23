@@ -42,7 +42,8 @@ import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
-import java.util.Date
+import kotlinx.serialization.json.JsonObject
+import kotlin.time.Clock
 
 /**
  * [LocalApiBackend] on top of the app's own interactors. Chapter text is read the way the novel reader
@@ -66,6 +67,7 @@ class LibraryLocalApiBackend(
     private val trackChapter: TrackChapter = Injekt.get(),
     private val sourceTrackerDispatcher: SourceTrackerDispatcher = Injekt.get(),
     private val getIncognitoState: GetIncognitoState = Injekt.get(),
+    private val localApiPreferences: LocalApiPreferences = LocalApiPreferences(Injekt.get()),
 ) : LocalApiBackend {
 
     private val progressMutex = Mutex()
@@ -77,7 +79,7 @@ class LibraryLocalApiBackend(
         val categoryNames = categories.associate { it.id to it.name }
         val novels = getLibraryManga.await()
             .filter { it.manga.isNovel }
-            .sortedByDescending { it.lastRead }
+            .sortedByDescending { it.lastRead?.toEpochMilliseconds() ?: 0L }
             .map {
                 LocalApiNovel(
                     id = it.manga.id,
@@ -86,7 +88,7 @@ class LibraryLocalApiBackend(
                     source = sourceManager.getOrStub(it.manga.source).name,
                     totalChapters = it.totalChapters,
                     unreadChapters = it.unreadCount,
-                    lastReadAt = it.lastRead,
+                    lastReadAt = it.lastRead?.toEpochMilliseconds() ?: 0L,
                     categories = it.categories.mapNotNull(categoryNames::get),
                 )
             }
@@ -102,7 +104,7 @@ class LibraryLocalApiBackend(
                 name = chapter.name,
                 number = chapter.chapterNumber,
                 read = chapter.read,
-                progress = LocalApiProgress.fraction(chapter.lastPageRead, chapter.read, chapter.memo),
+                progress = LocalApiProgress.fraction(chapter.lastPageRead.toLong(), chapter.read, LocalApiProgress.stored(localApiPreferences, chapter.id)),
                 downloaded = isDownloaded(manga, chapter),
             )
         }
@@ -131,7 +133,7 @@ class LibraryLocalApiBackend(
             novelTitle = manga.title,
             name = chapter.name,
             text = text,
-            progress = LocalApiProgress.fraction(chapter.lastPageRead, chapter.read, chapter.memo),
+            progress = LocalApiProgress.fraction(chapter.lastPageRead.toLong(), chapter.read, LocalApiProgress.stored(localApiPreferences, chapter.id)),
             read = chapter.read,
             prevId = order.getOrNull(index - 1)?.takeIf { index > 0 }?.id,
             nextId = order.getOrNull(index + 1)?.takeIf { index >= 0 }?.id,
@@ -143,7 +145,7 @@ class LibraryLocalApiBackend(
      * except for the reader's backward-jump guard: a position sent here is always taken. The read flag
      * is only ever set, never cleared, as in the reader: it becomes true when [LocalApiProgressUpdate.read]
      * is true or the percent reaches the reader's "mark as read" threshold. Besides the percent, the exact
-     * fraction goes into the chapter's memo (see [LocalApiProgress]).
+     * fraction is kept in the API's preferences (see [LocalApiProgress]).
      */
     override suspend fun setProgress(chapterId: Long, update: LocalApiProgressUpdate) {
         progressMutex.withLock {
@@ -157,19 +159,19 @@ class LibraryLocalApiBackend(
             val nowRead = wasRead || update.read || percent >= readerPreferences.novelMarkAsReadThreshold.get()
 
             updateChapter.await(
-                ChapterUpdate(
-                    id = chapter.id,
-                    read = nowRead,
-                    lastPageRead = percent.toLong(),
-                    memo = LocalApiProgress.withExact(chapter.memo, update.progress),
-                ),
+                ChapterUpdate(chapter.id) {
+                    read = nowRead
+                    lastPageRead = percent
+                },
             )
+            localApiPreferences.exactPosition(chapter.id)
+                .set(LocalApiProgress.withExact(JsonObject(emptyMap()), update.progress).toString())
 
-            val now = Date()
+            val now = Clock.System.now()
             upsertHistory.await(HistoryUpdate(chapter.id, now, 0))
-            getLibraryManga.applyChapterUpdates(mangaId = manga.id, lastRead = now.time)
+            getLibraryManga.applyChapterUpdates(mangaId = manga.id, lastRead = now)
 
-            if (nowRead && !wasRead) onChapterRead(manga, chapter.copy(read = true, lastPageRead = percent.toLong()))
+            if (nowRead && !wasRead) onChapterRead(manga, chapter.copy(read = true, lastPageRead = percent))
         }
     }
 
