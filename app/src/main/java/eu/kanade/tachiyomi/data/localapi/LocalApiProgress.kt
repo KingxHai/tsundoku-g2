@@ -8,8 +8,6 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import tachiyomi.domain.chapter.model.Chapter
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import kotlin.math.roundToInt
 
 /**
@@ -40,7 +38,7 @@ import kotlin.math.roundToInt
  */
 object LocalApiProgress {
 
-    /** Key of the exact position in a chapter's memo. */
+    /** Key of the exact position inside the stored JSON object. */
     const val MEMO_KEY = "localapi"
     private const val PROGRESS = "progress"
     private const val PERCENT = "pct"
@@ -75,17 +73,6 @@ object LocalApiProgress {
         return JsonObject(memo + (MEMO_KEY to entry))
     }
 
-    /**
-     * The memo a source just sent, with the exact position carried over from the stored [dbMemo]. Sources
-     * own the rest of the memo and know nothing about this key; without this every library update would
-     * see a changed memo and drop the position.
-     */
-    fun keepExact(dbMemo: JsonObject, sourceMemo: JsonObject): JsonObject {
-        val entry = dbMemo[MEMO_KEY] ?: return sourceMemo
-        if (sourceMemo[MEMO_KEY] == entry) return sourceMemo
-        return JsonObject(sourceMemo + (MEMO_KEY to entry))
-    }
-
     /** The stored exact position of a chapter as a JSON object (empty when none or unreadable). */
     fun stored(preferences: LocalApiPreferences, chapterId: Long): JsonObject = parse(preferences.exactPosition(chapterId).get())
 
@@ -93,9 +80,8 @@ object LocalApiProgress {
         if (text.isBlank()) JsonObject(emptyMap()) else runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: JsonObject(emptyMap())
 
     /** For the novel readers: the scroll ratio to restore [chapter] to, when an exact one is valid. */
-    fun exactRatio(chapter: Chapter): Float? = runCatching {
-        exactFraction(stored(LocalApiPreferences(Injekt.get()), chapter.id), chapter.lastPageRead.toLong())?.toFloat()
-    }.getOrNull()
+    fun exactRatio(preferences: LocalApiPreferences, chapter: Chapter): Float? =
+        exactFraction(stored(preferences, chapter.id), chapter.lastPageRead.toLong())?.toFloat()
 
     /** The stored percent ([lastPageRead]) as the API's fraction. */
     fun toFraction(lastPageRead: Long, read: Boolean): Double {

@@ -9,10 +9,12 @@ import android.os.IBinder
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
+import dev.zacsweers.metro.Inject
 import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.util.system.notificationBuilder
 import logcat.LogPriority
+import mihon.app.di.appGraph
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.i18n.novel.TDMR
@@ -24,12 +26,21 @@ import java.net.BindException
  */
 class LocalApiService : Service() {
 
+    @Inject private lateinit var controller: LocalApiController
+
+    @Inject private lateinit var backend: LibraryLocalApiBackend
+
     private var server: LocalApiHttpServer? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        applicationContext.appGraph.inject(this)
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val preferences = LocalApiController.preferences
+        val preferences = controller.preferences
         val host = if (preferences.allowLan.get()) "0.0.0.0" else "127.0.0.1"
         val port = preferences.portNumber()
         val running = server
@@ -48,14 +59,14 @@ class LocalApiService : Service() {
         running?.stop()
         server = null
         val api = LocalApi(
-            backend = LibraryLocalApiBackend(applicationContext),
+            backend = backend,
             token = { preferences.token.get() },
             appName = BuildConfig.LOCAL_API_APP,
             appVersion = BuildConfig.VERSION_NAME,
         )
         try {
-            server = LocalApiHttpServer(host, port, api, LocalApiController::recordRequest).also { it.startServer() }
-            LocalApiController.setStatus(LocalApiController.Status.Running(host, port))
+            server = LocalApiHttpServer(host, port, api, controller::recordRequest).also { it.startServer() }
+            controller.setStatus(LocalApiController.Status.Running(host, port))
             startInForeground(stringResource(TDMR.strings.local_api_notification_running, "$host:$port"))
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e) { "Local API: could not listen on $host:$port" }
@@ -64,7 +75,7 @@ class LocalApiService : Service() {
             } else {
                 e.message ?: e.javaClass.simpleName
             }
-            LocalApiController.setStatus(LocalApiController.Status.Failed(message))
+            controller.setStatus(LocalApiController.Status.Failed(message))
             stopSelfNow()
             return START_NOT_STICKY
         }
@@ -74,8 +85,8 @@ class LocalApiService : Service() {
     override fun onDestroy() {
         server?.stop()
         server = null
-        if (LocalApiController.status.value is LocalApiController.Status.Running) {
-            LocalApiController.setStatus(LocalApiController.Status.Stopped)
+        if (controller.status.value is LocalApiController.Status.Running) {
+            controller.setStatus(LocalApiController.Status.Stopped)
         }
         super.onDestroy()
     }

@@ -1748,7 +1748,7 @@ class NovelWebViewViewer(val activity: ReaderActivity) : NovelReaderViewer {
         }
         if (shouldRestore) {
             // An exact position saved through the local API wins while the stored percent still matches it.
-            val exact = if (jumpProgress == null) LocalApiProgress.exactRatio(page.chapter.chapter) else null
+            val exact = if (jumpProgress == null) LocalApiProgress.exactRatio(activity.appGraph.localApiPreferences, page.chapter.chapter) else null
             val progress = exact ?: (savedProgress / 100f)
             lastSavedProgress = progress
             activity.onNovelProgressChanged(progress)

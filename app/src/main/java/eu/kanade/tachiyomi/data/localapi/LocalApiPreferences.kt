@@ -1,5 +1,8 @@
 package eu.kanade.tachiyomi.data.localapi
 
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 import java.security.SecureRandom
@@ -9,6 +12,8 @@ import kotlin.io.encoding.Base64
  * Settings of the local API: an HTTP server on the phone that lets a companion app on the same device
  * read the novel library and sync reading progress.
  */
+@Inject
+@SingleIn(AppScope::class)
 class LocalApiPreferences(
     private val preferenceStore: PreferenceStore,
 ) {

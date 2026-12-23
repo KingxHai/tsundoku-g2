@@ -1,13 +1,18 @@
 package eu.kanade.tachiyomi.data.localapi
 
 import android.content.Context
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
 import eu.kanade.domain.source.interactor.GetIncognitoState
 import eu.kanade.domain.track.interactor.TrackChapter
 import eu.kanade.domain.track.service.TrackPreferences
+import eu.kanade.tachiyomi.data.cache.ChapterCache
 import eu.kanade.tachiyomi.data.download.ChapterContentReader
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.DownloadProvider
 import eu.kanade.tachiyomi.data.track.source.SourceTrackerDispatcher
+import eu.kanade.tachiyomi.jsplugin.JsPluginManager
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.ui.reader.loader.ChapterLoader
 import eu.kanade.tachiyomi.ui.reader.loader.PageLoader
@@ -16,6 +21,8 @@ import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.viewer.text.shared.RegexReplacementsProcessor
 import eu.kanade.tachiyomi.util.chapter.getNextUnread
+import eu.kanade.tachiyomi.util.system.activeNetworkState
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.coroutineScope
@@ -25,6 +32,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 import logcat.LogPriority
+import mihon.core.metro.AppCoroutineScope
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.chapter.interactor.GetChapter
@@ -40,8 +48,6 @@ import tachiyomi.domain.manga.interactor.GetLibraryManga
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import kotlinx.serialization.json.JsonObject
 import kotlin.time.Clock
 
@@ -49,25 +55,30 @@ import kotlin.time.Clock
  * [LocalApiBackend] on top of the app's own interactors. Chapter text is read the way the novel reader
  * reads it, and progress is written with the same steps as `ReaderViewModel.saveNovelProgress`.
  */
+@Inject
+@SingleIn(AppScope::class)
 class LibraryLocalApiBackend(
     private val context: Context,
-    private val getLibraryManga: GetLibraryManga = Injekt.get(),
-    private val getCategories: GetCategories = Injekt.get(),
-    private val getManga: GetManga = Injekt.get(),
-    private val getChapter: GetChapter = Injekt.get(),
-    private val getChaptersByMangaId: GetChaptersByMangaId = Injekt.get(),
-    private val updateChapter: UpdateChapter = Injekt.get(),
-    private val upsertHistory: UpsertHistory = Injekt.get(),
-    private val sourceManager: SourceManager = Injekt.get(),
-    private val downloadManager: DownloadManager = Injekt.get(),
-    private val downloadProvider: DownloadProvider = Injekt.get(),
-    private val downloadPreferences: DownloadPreferences = Injekt.get(),
-    private val readerPreferences: ReaderPreferences = Injekt.get(),
-    private val trackPreferences: TrackPreferences = Injekt.get(),
-    private val trackChapter: TrackChapter = Injekt.get(),
-    private val sourceTrackerDispatcher: SourceTrackerDispatcher = Injekt.get(),
-    private val getIncognitoState: GetIncognitoState = Injekt.get(),
-    private val localApiPreferences: LocalApiPreferences = LocalApiPreferences(Injekt.get()),
+    private val getLibraryManga: GetLibraryManga,
+    private val getCategories: GetCategories,
+    private val getManga: GetManga,
+    private val getChapter: GetChapter,
+    private val getChaptersByMangaId: GetChaptersByMangaId,
+    private val updateChapter: UpdateChapter,
+    private val upsertHistory: UpsertHistory,
+    private val sourceManager: SourceManager,
+    private val downloadManager: DownloadManager,
+    private val downloadProvider: DownloadProvider,
+    private val downloadPreferences: DownloadPreferences,
+    private val readerPreferences: ReaderPreferences,
+    private val trackPreferences: TrackPreferences,
+    private val trackChapter: TrackChapter,
+    private val sourceTrackerDispatcher: SourceTrackerDispatcher,
+    private val getIncognitoState: GetIncognitoState,
+    private val localApiPreferences: LocalApiPreferences,
+    private val chapterCache: ChapterCache,
+    private val jsPluginManager: JsPluginManager,
+    @AppCoroutineScope private val appScope: CoroutineScope,
 ) : LocalApiBackend {
 
     private val progressMutex = Mutex()
@@ -221,7 +232,18 @@ class LibraryLocalApiBackend(
         }
 
         val readerChapter = ReaderChapter(chapter)
-        val loader = ChapterLoader(context, downloadManager, downloadProvider, manga, source)
+        val loader = ChapterLoader(
+            context = context,
+            downloadManager = downloadManager,
+            downloadProvider = downloadProvider,
+            chapterCache = chapterCache,
+            appScope = appScope,
+            canLoadAhead = ::canLoadAhead,
+            manga = manga,
+            source = source,
+            jsPluginManager = jsPluginManager,
+            sourceManager = sourceManager,
+        )
         try {
             withTimeout(SOURCE_TIMEOUT_MS) { loader.loadChapter(readerChapter) }
             val pageLoader = readerChapter.pageLoader ?: throw sourceError("No page loader")
@@ -245,6 +267,10 @@ class LibraryLocalApiBackend(
             readerChapter.pageLoader?.recycle()
         }
     }
+
+    /** Same rule as `ReaderViewModel.canLoadAhead`. */
+    private fun canLoadAhead(): Boolean =
+        !readerPreferences.loadAheadOnlyOverWifi.get() || context.activeNetworkState().isWifi
 
     /** Loads [page] like the reader does: start the loader, wait until the page is ready or failed. */
     private suspend fun pageText(loader: PageLoader, page: ReaderPage): String {

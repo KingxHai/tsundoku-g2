@@ -16,6 +16,7 @@ import eu.kanade.tachiyomi.data.localapi.LocalApiController
 import eu.kanade.tachiyomi.data.localapi.LocalApiPreferences
 import eu.kanade.tachiyomi.util.system.copyToClipboard
 import eu.kanade.tachiyomi.util.system.toast
+import mihon.app.di.appGraph
 import kotlinx.coroutines.delay
 import tachiyomi.i18n.novel.TDMR
 import tachiyomi.presentation.core.i18n.stringResource
@@ -30,11 +31,12 @@ object SettingsLocalApiScreen : SearchableSettings {
     @Composable
     override fun getPreferences(): List<Preference> {
         val context = LocalContext.current
-        val preferences = LocalApiController.preferences
+        val controller = remember { context.appGraph.localApiController }
+        val preferences = controller.preferences
         val port by preferences.port.collectPreferenceAsState()
         val token by preferences.token.collectPreferenceAsState()
-        val status by LocalApiController.status.collectAsState()
-        val lastRequest by LocalApiController.lastRequest.collectAsState()
+        val status by controller.status.collectAsState()
+        val lastRequest by controller.lastRequest.collectAsState()
 
         // Ticks so "2 minutes ago" keeps up while the screen is open.
         var now by remember { mutableLongStateOf(System.currentTimeMillis()) }

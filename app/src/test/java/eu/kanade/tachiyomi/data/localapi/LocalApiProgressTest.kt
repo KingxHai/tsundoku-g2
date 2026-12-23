@@ -9,6 +9,8 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import tachiyomi.core.common.preference.InMemoryPreferenceStore
+import tachiyomi.domain.chapter.model.Chapter
 
 class LocalApiProgressTest {
 
@@ -134,15 +136,27 @@ class LocalApiProgressTest {
     }
 
     @Test
-    fun `source memo keeps the stored exact position`() {
-        val db = LocalApiProgress.withExact(buildJsonObject { put("old", 1) }, 0.4273)
-        val source = buildJsonObject { put("new", 2) }
-        val kept = LocalApiProgress.keepExact(db, source)
-        kept["new"] shouldBe JsonPrimitive(2)
-        kept["old"] shouldBe null
-        kept[LocalApiProgress.MEMO_KEY] shouldBe db[LocalApiProgress.MEMO_KEY]
-        // Unchanged source memo plus the carried key equals the stored memo, so no needless update.
-        LocalApiProgress.keepExact(db, buildJsonObject { put("old", 1) }) shouldBe db
-        LocalApiProgress.keepExact(JsonObject(emptyMap()), source) shouldBe source
+    fun `exact position round trips through the preferences`() {
+        val preferences = LocalApiPreferences(InMemoryPreferenceStore())
+        LocalApiProgress.stored(preferences, 7) shouldBe JsonObject(emptyMap())
+
+        preferences.exactPosition(7).set(LocalApiProgress.withExact(JsonObject(emptyMap()), 0.4273).toString())
+        LocalApiProgress.fraction(43, read = false, memo = LocalApiProgress.stored(preferences, 7)) shouldBe 0.4273
+        LocalApiProgress.exactRatio(preferences, chapter(7, lastPageRead = 43)) shouldBe 0.4273f
+        // Another chapter has no exact position, and a moved reader falls back to the percent.
+        LocalApiProgress.stored(preferences, 8) shouldBe JsonObject(emptyMap())
+        LocalApiProgress.exactRatio(preferences, chapter(7, lastPageRead = 50)) shouldBe null
     }
+
+    @Test
+    fun `unreadable stored positions are ignored`() {
+        LocalApiProgress.parse("") shouldBe JsonObject(emptyMap())
+        LocalApiProgress.parse("not json") shouldBe JsonObject(emptyMap())
+        LocalApiProgress.parse("[1,2]") shouldBe JsonObject(emptyMap())
+        val preferences = LocalApiPreferences(InMemoryPreferenceStore())
+        preferences.exactPosition(3).set("{broken")
+        LocalApiProgress.exactRatio(preferences, chapter(3, lastPageRead = 10)) shouldBe null
+    }
+
+    private fun chapter(id: Long, lastPageRead: Int) = Chapter.create().copy(id = id, lastPageRead = lastPageRead)
 }

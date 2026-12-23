@@ -25,6 +25,7 @@ import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.DownloadWorker
 import eu.kanade.tachiyomi.data.library.LibraryUpdateWorker
 import eu.kanade.tachiyomi.data.library.MetadataUpdateWorker
+import eu.kanade.tachiyomi.data.localapi.LocalApiGraph
 import eu.kanade.tachiyomi.data.notification.NotificationReceiver
 import eu.kanade.tachiyomi.data.track.TrackerManager
 import eu.kanade.tachiyomi.data.updater.AppUpdateChecker
@@ -61,7 +62,7 @@ import tachiyomi.domain.track.interactor.UpsertTrack
     scope = AppScope::class,
     bindingContainers = [AppBindings::class],
 )
-interface AppGraph : ViewModelGraph, TsundokuGraph {
+interface AppGraph : ViewModelGraph, TsundokuGraph, LocalApiGraph {
     fun inject(app: App)
     fun inject(mainActivity: MainActivity)
     fun inject(readerActivity: ReaderActivity)

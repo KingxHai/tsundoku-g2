@@ -6,6 +6,9 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -15,23 +18,26 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import logcat.LogPriority
+import mihon.core.metro.AppCoroutineScope
 import tachiyomi.core.common.util.system.logcat
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 
 /**
  * Starts and stops [LocalApiService] to follow the settings, and holds the server status the settings
  * screen shows.
  */
-object LocalApiController {
+@Inject
+@SingleIn(AppScope::class)
+class LocalApiController(
+    private val context: Context,
+    val preferences: LocalApiPreferences,
+    @AppCoroutineScope private val scope: CoroutineScope,
+) {
 
     sealed interface Status {
         data object Stopped : Status
         data class Running(val host: String, val port: Int) : Status
         data class Failed(val message: String) : Status
     }
-
-    val preferences: LocalApiPreferences by lazy { LocalApiPreferences(Injekt.get()) }
 
     private val mutableStatus = MutableStateFlow<Status>(Status.Stopped)
     val status: StateFlow<Status> = mutableStatus.asStateFlow()
@@ -49,8 +55,8 @@ object LocalApiController {
         mutableLastRequest.value = request
     }
 
-    /** Called once from the application: (re)starts the service whenever the settings change. */
-    fun init(context: Context, scope: CoroutineScope) {
+    /** Called once from the application's main process: (re)starts the service whenever the settings change. */
+    fun init() {
         val appContext = context.applicationContext
         combine(
             preferences.enabled.changes(),
@@ -71,7 +77,7 @@ object LocalApiController {
         )
     }
 
-    fun start(context: Context) {
+    fun start(context: Context = this.context) {
         preferences.ensureToken()
         try {
             ContextCompat.startForegroundService(context, Intent(context, LocalApiService::class.java))
@@ -83,7 +89,7 @@ object LocalApiController {
         }
     }
 
-    fun stop(context: Context) {
+    fun stop(context: Context = this.context) {
         context.stopService(Intent(context, LocalApiService::class.java))
         setStatus(Status.Stopped)
     }
