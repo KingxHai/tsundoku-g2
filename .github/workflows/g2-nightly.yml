@@ -125,13 +125,47 @@ jobs:
           cp $out/app-armeabi-v7a-g2.apk dist/tsundoku-g2-armeabi-v7a-$r.apk
           cp $out/app-x86_64-g2.apk      dist/tsundoku-g2-x86_64-$r.apk
           cp $out/app-x86-g2.apk         dist/tsundoku-g2-x86-$r.apk
+          preview=${{ steps.merge.outputs.preview }}
+          # What the previous G2 release was built from, to list only what is new since then.
+          prev_body=$(gh release view --repo "$GITHUB_REPOSITORY" --json body --jq .body 2>/dev/null || true)
+          prev_preview=$(echo "$prev_body" | grep -oE 'preview r[0-9]+' | head -1 | cut -d' ' -f2 || true)
+          prev_fork=$(echo "$prev_body" | grep -oE 'fork `[0-9a-f]+`' | head -1 | tr -d '`' | cut -d' ' -f2 || true)
           {
             echo "Tsundoku with a local API for companion apps."
             echo
-            echo "Built from Tsundoku preview ${{ steps.merge.outputs.preview }} (\`${{ steps.merge.outputs.upstream }}\`) + fork \`${{ steps.merge.outputs.fork }}\`."
+            echo "Built from Tsundoku preview $preview (\`${{ steps.merge.outputs.upstream }}\`) + fork \`${{ steps.merge.outputs.fork }}\`."
             echo
+            # Upstream's changelog: the notes of every Tsundoku preview since the previous G2 release, newest
+            # first, up to their "<!-->" marker (the in-app updater shows the notes up to ours).
+            n=${preview#r}; p=${prev_preview#r}; [ -n "$p" ] || p=$((n - 1))
+            if [ "$n" -gt "$p" ]; then
+              gh api "repos/tsundoku-otaku/tsundoku-preview/releases?per_page=30" \
+                --jq '.[] | select(.tag_name | test("^r[0-9]+$")) | .tag_name' |
+                while read -r tag; do
+                  t=${tag#r}
+                  if [ "$t" -gt "$p" ] && [ "$t" -le "$n" ]; then
+                    echo "### Tsundoku preview $tag"
+                    gh api "repos/tsundoku-otaku/tsundoku-preview/releases/tags/$tag" --jq .body |
+                      sed '/^<!-->/,$d' | sed 's/^### Commits$//' | sed '/^$/N;/^\n$/D'
+                    echo
+                  fi
+                done
+            else
+              echo "No new Tsundoku changes in this build."
+              echo
+            fi
+            # The fork's own changes since the previous G2 release (merges of upstream left out).
+            if [ -n "$prev_fork" ] && git cat-file -e "$prev_fork" 2>/dev/null; then
+              own=$(git log --first-parent --no-merges --format='- %s' "$prev_fork..${{ steps.merge.outputs.fork }}" || true)
+              if [ -n "$own" ]; then
+                echo "### G2 changes"
+                echo "$own"
+                echo
+              fi
+            fi
             echo "<!-->"
           } > notes.md
+          cat notes.md
           gh release create "$r" dist/*.apk --repo "$GITHUB_REPOSITORY" --target "${{ github.sha }}" \
             --title "Tsundoku G2 $r" --notes-file notes.md --latest
           # Keep the last 14 nightlies.
